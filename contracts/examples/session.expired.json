@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "unauthenticated",
+    "message": "Sesi tidak berlaku. Silakan masuk lagi."
+  },
+  "request_id": "req_demo_error"
+}

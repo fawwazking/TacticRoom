@@ -1,0 +1,114 @@
+{
+  "error": {
+    "code": "version_conflict",
+    "message": "Versi server lebih baru. Perubahan lokal belum disimpan.",
+    "details": {
+      "base_version": 12,
+      "current_version": 13,
+      "current_tactic": {
+        "id": "tac_demo",
+        "team_id": "team_demo",
+        "title": "Build up dari belakang",
+        "phase": "attacking",
+        "formation": "4-3-3",
+        "instructions": "Tarik lawan ke kanan. Cari umpan diagonal ke Yoga.",
+        "status": "shared",
+        "version": 13,
+        "players": [
+          {
+            "marker_id": "marker_demo_1",
+            "shirt_number": 1,
+            "label": "Aditya",
+            "x": 10,
+            "y": 50
+          },
+          {
+            "marker_id": "marker_demo_2",
+            "shirt_number": 3,
+            "label": "Bagas",
+            "x": 25,
+            "y": 18
+          },
+          {
+            "marker_id": "marker_demo_3",
+            "shirt_number": 4,
+            "label": "Dimas",
+            "x": 25,
+            "y": 39
+          },
+          {
+            "marker_id": "marker_demo_4",
+            "shirt_number": 5,
+            "label": "Farhan",
+            "x": 25,
+            "y": 61
+          },
+          {
+            "marker_id": "marker_demo_5",
+            "shirt_number": 2,
+            "label": "Ilham",
+            "x": 25,
+            "y": 82
+          },
+          {
+            "marker_id": "marker_demo_6",
+            "shirt_number": 8,
+            "label": "Naufal",
+            "x": 47,
+            "y": 27
+          },
+          {
+            "marker_id": "marker_demo_7",
+            "shirt_number": 6,
+            "label": "Rizky",
+            "x": 46,
+            "y": 50
+          },
+          {
+            "marker_id": "marker_demo_8",
+            "shirt_number": 10,
+            "label": "Reza",
+            "x": 47,
+            "y": 73
+          },
+          {
+            "marker_id": "marker_demo_9",
+            "shirt_number": 11,
+            "label": "Yoga",
+            "x": 72,
+            "y": 18
+          },
+          {
+            "marker_id": "marker_demo_10",
+            "shirt_number": 9,
+            "label": "Bima",
+            "x": 78,
+            "y": 50
+          },
+          {
+            "marker_id": "marker_demo_11",
+            "shirt_number": 7,
+            "label": "Fajar",
+            "x": 72,
+            "y": 82
+          }
+        ],
+        "arrows": [
+          {
+            "arrow_id": "arrow_demo_1",
+            "start_x": 43,
+            "start_y": 50,
+            "end_x": 72,
+            "end_y": 18
+          }
+        ],
+        "created_at": "2026-12-01T15:00:00Z",
+        "updated_at": "2026-12-01T15:11:00Z",
+        "updated_by": "usr_owner_demo",
+        "shared_at": "2026-12-01T15:05:00Z",
+        "last_mutation_id": "33333333-3333-4333-8333-333333333333"
+      }
+    }
+  },
+  "request_id": "req_demo_error"
+}

@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "forbidden",
+    "message": "Hanya pelatih pemilik yang dapat mengubah taktik."
+  },
+  "request_id": "req_demo_error"
+}

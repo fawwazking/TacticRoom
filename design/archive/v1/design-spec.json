@@ -1,0 +1,209 @@
+{
+  "product": "TacticRoom",
+  "date": "2026-12-01",
+  "designSkill": "UI/UX Pro Max",
+  "format": "Native FigCraft",
+  "scope": "MVP",
+  "screens": [
+    {
+      "title": "01 · Masuk",
+      "category": "desktop",
+      "preview": "previews/desktop/01%20%C2%B7%20Masuk.png"
+    },
+    {
+      "title": "02 · Daftar akun",
+      "category": "desktop",
+      "preview": "previews/desktop/02%20%C2%B7%20Daftar%20akun.png"
+    },
+    {
+      "title": "03 · Buat tim pertama",
+      "category": "desktop",
+      "preview": "previews/desktop/03%20%C2%B7%20Buat%20tim%20pertama.png"
+    },
+    {
+      "title": "04 · Terima undangan",
+      "category": "desktop",
+      "preview": "previews/desktop/04%20%C2%B7%20Terima%20undangan.png"
+    },
+    {
+      "title": "05 · Dashboard pelatih",
+      "category": "desktop",
+      "preview": "previews/desktop/05%20%C2%B7%20Dashboard%20pelatih.png"
+    },
+    {
+      "title": "06 · Pustaka taktik",
+      "category": "desktop",
+      "preview": "previews/desktop/06%20%C2%B7%20Pustaka%20taktik.png"
+    },
+    {
+      "title": "07 · Editor taktik — pelatih",
+      "category": "desktop",
+      "preview": "previews/desktop/07%20%C2%B7%20Editor%20taktik%20%E2%80%94%20pelatih.png"
+    },
+    {
+      "title": "08 · Taktik & diskusi — pemain",
+      "category": "desktop",
+      "preview": "previews/desktop/08%20%C2%B7%20Taktik%20%26%20diskusi%20%E2%80%94%20pemain.png"
+    },
+    {
+      "title": "09 · Anggota tim",
+      "category": "desktop",
+      "preview": "previews/desktop/09%20%C2%B7%20Anggota%20tim.png"
+    },
+    {
+      "title": "10 · Undangan tim",
+      "category": "desktop",
+      "preview": "previews/desktop/10%20%C2%B7%20Undangan%20tim.png"
+    },
+    {
+      "title": "26 · Editor taktik — dibagikan",
+      "category": "desktop",
+      "preview": "previews/desktop/26%20%C2%B7%20Editor%20taktik%20%E2%80%94%20dibagikan.png"
+    },
+    {
+      "title": "11 · Bagikan taktik",
+      "category": "states",
+      "preview": "previews/states/11%20%C2%B7%20Bagikan%20taktik.png"
+    },
+    {
+      "title": "12 · Undang pemain",
+      "category": "states",
+      "preview": "previews/states/12%20%C2%B7%20Undang%20pemain.png"
+    },
+    {
+      "title": "13 · Tautan undangan siap",
+      "category": "states",
+      "preview": "previews/states/13%20%C2%B7%20Tautan%20undangan%20siap.png"
+    },
+    {
+      "title": "14 · Buat taktik",
+      "category": "states",
+      "preview": "previews/states/14%20%C2%B7%20Buat%20taktik.png"
+    },
+    {
+      "title": "15 · Konflik versi",
+      "category": "states",
+      "preview": "previews/states/15%20%C2%B7%20Konflik%20versi.png"
+    },
+    {
+      "title": "16 · Cabut undangan",
+      "category": "states",
+      "preview": "previews/states/16%20%C2%B7%20Cabut%20undangan.png"
+    },
+    {
+      "title": "17 · Ganti formasi",
+      "category": "states",
+      "preview": "previews/states/17%20%C2%B7%20Ganti%20formasi.png"
+    },
+    {
+      "title": "18 · Status penyimpanan & koneksi",
+      "category": "states",
+      "preview": "previews/states/18%20%C2%B7%20Status%20penyimpanan%20%26%20koneksi.png"
+    },
+    {
+      "title": "19 · Dashboard awal",
+      "category": "states",
+      "preview": "previews/states/19%20%C2%B7%20Dashboard%20awal.png"
+    },
+    {
+      "title": "20 · Undangan kedaluwarsa",
+      "category": "states",
+      "preview": "previews/states/20%20%C2%B7%20Undangan%20kedaluwarsa.png"
+    },
+    {
+      "title": "21 · Memuat papan taktik",
+      "category": "states",
+      "preview": "previews/states/21%20%C2%B7%20Memuat%20papan%20taktik.png"
+    },
+    {
+      "title": "27 · Hapus pemain",
+      "category": "states",
+      "preview": "previews/states/27%20%C2%B7%20Hapus%20pemain.png"
+    },
+    {
+      "title": "28 · Validasi form",
+      "category": "states",
+      "preview": "previews/states/28%20%C2%B7%20Validasi%20form.png"
+    },
+    {
+      "title": "22 · Mobile dashboard — pemain",
+      "category": "mobile",
+      "preview": "previews/mobile/22%20%C2%B7%20Mobile%20dashboard%20%E2%80%94%20pemain.png"
+    },
+    {
+      "title": "23 · Mobile instruksi",
+      "category": "mobile",
+      "preview": "previews/mobile/23%20%C2%B7%20Mobile%20instruksi.png"
+    },
+    {
+      "title": "24 · Mobile diskusi",
+      "category": "mobile",
+      "preview": "previews/mobile/24%20%C2%B7%20Mobile%20diskusi.png"
+    },
+    {
+      "title": "25 · Mobile undangan",
+      "category": "mobile",
+      "preview": "previews/mobile/25%20%C2%B7%20Mobile%20undangan.png"
+    },
+    {
+      "title": "Design system",
+      "category": "foundations",
+      "preview": "previews/Design-system.png"
+    },
+    {
+      "title": "User flows",
+      "category": "foundations",
+      "preview": "previews/User-flows.png"
+    }
+  ],
+  "roles": {
+    "coach": "Edit, simpan, bagikan, undang anggota, diskusi",
+    "player": "Lihat taktik dibagikan dan diskusi"
+  },
+  "breakpoints": {
+    "mobile": 390,
+    "desktop": 1440,
+    "editorMinimum": 1024
+  },
+  "tokens": {
+    "canvas": "#F5F6F0",
+    "surface": "#FFFFFF",
+    "sidebar": "#102A20",
+    "accent": "#D5F478",
+    "text": "#172B22",
+    "muted": "#5C6D63",
+    "pitch": "#245D43",
+    "danger": "#A32F34",
+    "spacing": [
+      4,
+      8,
+      12,
+      16,
+      24,
+      32,
+      48
+    ],
+    "radius": [
+      8,
+      12,
+      16
+    ],
+    "font": "Inter",
+    "bodyMobile": 16,
+    "controlHeight": 44
+  },
+  "validation": {
+    "contrastAndMinimumText": true,
+    "fontMissing": 0
+  },
+  "implementationNotes": [
+    "Prototype menghubungkan alur utama; form, clipboard, komentar, dan perubahan data masih contoh statis.",
+    "Drag posisi, WebSocket, validasi izin, dan persistensi database diimplementasikan saat coding.",
+    "Draf hanya untuk pelatih. Status dibagikan memberi anggota tim akses lihat dan komentar.",
+    "Satu pelatih mengedit. Koneksi terputus menjeda edit; viewer mempertahankan snapshot dengan waktu pembaruan.",
+    "Input posisi X/Y menyediakan alternatif drag. Keyboard, focus trap, live region, reduced motion, dan CSRF harus diuji pada aplikasi yang dibangun.",
+    "Komentar maksimal 1.000 karakter; kirim ulang menggunakan request id agar tidak duplikat.",
+    "Dialog undangan memakai swap overlay; Bagikan menuju keadaan editor Dibagikan. Tindakan hapus dan cabut membuka konfirmasi; prototype tidak mengubah daftar secara persisten.",
+    "Di bawah 1024 px pelatih memakai viewer dengan penjelasan untuk membuka editor penuh di layar lebih lebar."
+  ]
+}

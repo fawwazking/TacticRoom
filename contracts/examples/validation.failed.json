@@ -1,0 +1,14 @@
+{
+  "error": {
+    "code": "validation_failed",
+    "message": "Koordinat pemain tidak valid.",
+    "fields": [
+      {
+        "path": "/players/6/x",
+        "code": "out_of_range",
+        "message": "X harus antara 0 dan 100."
+      }
+    ]
+  },
+  "request_id": "req_demo_error"
+}

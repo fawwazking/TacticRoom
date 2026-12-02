@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "invitation_expired",
+    "message": "Undangan telah kedaluwarsa."
+  },
+  "request_id": "req_demo_error"
+}

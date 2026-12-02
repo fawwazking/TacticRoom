@@ -1,0 +1,83 @@
+{
+  "base_version": 12,
+  "client_mutation_id": "33333333-3333-4333-8333-333333333333",
+  "players": [
+    {
+      "marker_id": "marker_demo_1",
+      "shirt_number": 1,
+      "label": "Aditya",
+      "x": 10,
+      "y": 50
+    },
+    {
+      "marker_id": "marker_demo_2",
+      "shirt_number": 3,
+      "label": "Bagas",
+      "x": 25,
+      "y": 18
+    },
+    {
+      "marker_id": "marker_demo_3",
+      "shirt_number": 4,
+      "label": "Dimas",
+      "x": 25,
+      "y": 39
+    },
+    {
+      "marker_id": "marker_demo_4",
+      "shirt_number": 5,
+      "label": "Farhan",
+      "x": 25,
+      "y": 61
+    },
+    {
+      "marker_id": "marker_demo_5",
+      "shirt_number": 2,
+      "label": "Ilham",
+      "x": 25,
+      "y": 82
+    },
+    {
+      "marker_id": "marker_demo_6",
+      "shirt_number": 8,
+      "label": "Naufal",
+      "x": 47,
+      "y": 27
+    },
+    {
+      "marker_id": "marker_demo_7",
+      "shirt_number": 6,
+      "label": "Rizky",
+      "x": 46,
+      "y": 50
+    },
+    {
+      "marker_id": "marker_demo_8",
+      "shirt_number": 10,
+      "label": "Reza",
+      "x": 47,
+      "y": 73
+    },
+    {
+      "marker_id": "marker_demo_9",
+      "shirt_number": 11,
+      "label": "Yoga",
+      "x": 72,
+      "y": 18
+    },
+    {
+      "marker_id": "marker_demo_10",
+      "shirt_number": 9,
+      "label": "Bima",
+      "x": 78,
+      "y": 50
+    },
+    {
+      "marker_id": "marker_demo_11",
+      "shirt_number": 7,
+      "label": "Fajar",
+      "x": 72,
+      "y": 82
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "data": {
+    "items": [
+      {
+        "id": "mem_owner_demo",
+        "team_id": "team_demo",
+        "user": {
+          "id": "usr_owner_demo",
+          "name": "Pelatih Arif"
+        },
+        "role": "owner",
+        "joined_at": "2026-12-01T15:00:00Z"
+      },
+      {
+        "id": "mem_player_demo",
+        "team_id": "team_demo",
+        "user": {
+          "id": "usr_player_demo",
+          "name": "Rizky"
+        },
+        "role": "player",
+        "joined_at": "2026-12-01T15:00:00Z"
+      }
+    ],
+    "page": {
+      "next_cursor": null,
+      "has_more": false
+    }
+  },
+  "request_id": "req_demo_001"
+}

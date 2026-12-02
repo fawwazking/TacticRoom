@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "comment_deleted",
+    "message": "Komentar dengan request ini telah dihapus."
+  },
+  "request_id": "req_demo_error"
+}

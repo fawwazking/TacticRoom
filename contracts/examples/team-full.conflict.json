@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "team_full",
+    "message": "Tim sudah memiliki 30 anggota."
+  },
+  "request_id": "req_demo_error"
+}

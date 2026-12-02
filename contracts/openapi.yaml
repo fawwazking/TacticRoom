@@ -1,0 +1,3476 @@
+openapi: 3.0.3
+info:
+  title: TacticRoom MVP Integration Contract
+  version: 1.0.0
+  description: >-
+    Status: CONTRACT READY; backend Go/PostgreSQL diimplementasikan dan diuji; integrasi frontend belum diverifikasi. Kontrak untuk F01–F10; bukan bukti endpoint tersedia.
+    Bahasa UI Indonesia; JSON snake_case; ID opaque; UTC Z.
+
+
+    Base path semua REST dan WS /api/v1. Sesi cookie tr_session HttpOnly, SameSite=Lax, Path=/ tanpa Domain;
+    Secure production, development loopback boleh Secure=false secara eksplisit. Masa sesi login absolut 7x24
+    jam, anonim CSRF 30 menit; logout/expiry mencabut socket. Semua respons Cache-Control: no-store;
+    X-Request-ID wajib termasuk 204/error. Request ID server bukan idempotency key.
+
+
+    Mutasi wajib X-CSRF-Token dan Origin exact allowlist termasuk login/register. GET /auth/csrf mengambil
+    token; rotasi setelah login/register. Production utamakan satu origin via reverse proxy. Dev lintas origin
+    memerlukan credentials include, allowlist exact, Access-Control-Allow-Credentials true, Vary Origin; tidak
+    ada wildcard. Preflight OPTIONS mengizinkan metode kontrak dan Content-Type,X-CSRF-Token; bukan endpoint
+    bisnis.
+
+
+    Request JSON ketat: field tak dikenal/null ditolak 422, malformed JSON 400, Content-Type salah 415, body
+    >64 KiB 413. Karakter NUL ditolak 422 karena batas penyimpanan PostgreSQL. Batas string menghitung Unicode code point setelah trim pada name/title/label/comment body;
+    instruksi newline dipertahankan; password tidak di-trim. Email trim+lowercase. Path ID opaque nonempty
+    max128. Query enum/limit invalid ->422.
+
+
+    Urutan pemeriksaan: sesi+Origin/CSRF, visibilitas resource/membership, izin aksi, validasi konten,
+    versi/aturan bisnis, commit. 403 bila resource terlihat tetapi aksi dilarang; 404 menyembunyikan tim
+    lain/draft dari player. Jangan bocorkan versi/state melalui 409 sebelum izin sah.
+
+
+    Pagination cursor keyset, limit default20/max100. next_cursor null iff has_more false. Cursor terikat
+    peminta/route/filter/limit/order, tidak kedaluwarsa selama resource dan sesi diizinkan. Tiap halaman live,
+    bukan snapshot lintas halaman: dedupe id, refresh dari awal untuk data terbaru; sort updated_at dapat
+    memindahkan taktik antar halaman.
+
+
+    Rate limit: login 5/menit per IP+email dan 50/menit per IP; register 5/menit per IP; invitation
+    preview/accept 20/menit per user+IP; lainnya 120/menit per sesi, termasuk CSRF anonim. HTTP 429
+    menyertakan Retry-After detik. Detail WebSocket di events.md.
+
+
+    Server tidak menerima role bebas, owner_id, status atau version dari editor. Hanya base_version boleh
+    dikirim. Mutasi taktik diserialkan FE satu in-flight per taktik; REST dan event direkonsiliasi dengan
+    version + client_mutation_id. Komentar memakai identitas independen.
+
+
+    Keputusan dan protokol normatif: ../docs/decisions.md, events.md; contoh JSON dan manifest di examples/.
+    Playback, duplikasi, restore history, multi-editor/offline collaboration di luar MVP.
+servers:
+  - url: /api/v1
+    description: Prefix sama untuk HTTP/WS; WS memakai ws/wss sesuai origin.
+security:
+  - sessionCookie: []
+tags:
+  - name: auth
+  - name: teams
+  - name: invitations
+  - name: tactics
+  - name: realtime
+paths:
+  /auth/csrf:
+    get:
+      tags:
+        - auth
+      operationId: getCsrf
+      summary: Bootstrap CSRF
+      description: Boleh tanpa login. Buat sesi anonim jika belum ada; authenticated session tidak dirotasi.
+        Response no-store. Tidak memerlukan CSRF header.
+      parameters: []
+      responses:
+        "200":
+          description: Berhasil.
+          headers:
+            X-Request-ID:
+              description: ID korelasi request, sama dengan request_id JSON bila ada body.
+              schema:
+                type: string
+                minLength: 1
+                maxLength: 128
+                description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+            Cache-Control:
+              description: Jangan cache data sesi, tim, taktik, atau error.
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Set-Cookie:
+              description: tr_session opaque, HttpOnly; Path=/; SameSite=Lax; Secure pada production. Tanpa Domain.
+                Login/register merotasi sesi dan CSRF.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CsrfResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+      security: []
+  /auth/register:
+    post:
+      tags:
+        - auth
+      operationId: register
+      summary: Daftar dan mulai sesi
+      description: Normalisasi email trim + lowercase; name trim. Password tidak di-trim. Membuat user lalu merotasi
+        sesi anonim menjadi sesi login; rotasi CSRF. Duplicate email ->409 email_in_use. Origin dan preauth
+        CSRF tetap wajib. Tidak menerima role.
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/Origin"
+      responses:
+        "201":
+          description: Berhasil.
+          headers:
+            X-Request-ID:
+              description: ID korelasi request, sama dengan request_id JSON bila ada body.
+              schema:
+                type: string
+                minLength: 1
+                maxLength: 128
+                description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+            Cache-Control:
+              description: Jangan cache data sesi, tim, taktik, atau error.
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Set-Cookie:
+              description: tr_session opaque, HttpOnly; Path=/; SameSite=Lax; Secure pada production. Tanpa Domain.
+                Login/register merotasi sesi dan CSRF.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+      security: []
+  /auth/login:
+    post:
+      tags:
+        - auth
+      operationId: login
+      summary: Login dan rotasi sesi
+      description: Menggunakan bootstrap CSRF; sesi dan CSRF dirotasi pada sukses. Salah email/password ->401
+        invalid_credentials. Existing session diganti. Rate limit 5 percobaan/menit per IP+email; 50/menit per
+        IP.
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/Origin"
+      responses:
+        "200":
+          description: Berhasil.
+          headers:
+            X-Request-ID:
+              description: ID korelasi request, sama dengan request_id JSON bila ada body.
+              schema:
+                type: string
+                minLength: 1
+                maxLength: 128
+                description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+            Cache-Control:
+              description: Jangan cache data sesi, tim, taktik, atau error.
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Set-Cookie:
+              description: tr_session opaque, HttpOnly; Path=/; SameSite=Lax; Secure pada production. Tanpa Domain.
+                Login/register merotasi sesi dan CSRF.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionResponse"
+              examples:
+                success:
+                  value:
+                    data:
+                      user:
+                        id: usr_owner_demo
+                        name: Pelatih Arif
+                        email: arif@example.test
+                      csrf_token: DEMO_ONLY_CSRF_TOKEN_NOT_A_REAL_SECRET
+                      session_expires_at: 2026-12-08T15:00:00Z
+                    request_id: req_demo_001
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      security: []
+  /auth/me:
+    get:
+      tags:
+        - auth
+      operationId: getMe
+      summary: Identitas sesi aktif
+      description: Response sama dengan login. Role tim diperoleh dari memberships, bukan atribut global user.
+      parameters: []
+      responses:
+        "200":
+          description: Berhasil.
+          headers:
+            X-Request-ID:
+              description: ID korelasi request, sama dengan request_id JSON bila ada body.
+              schema:
+                type: string
+                minLength: 1
+                maxLength: 128
+                description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+            Cache-Control:
+              description: Jangan cache data sesi, tim, taktik, atau error.
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /auth/logout:
+    post:
+      tags:
+        - auth
+      operationId: logout
+      summary: Cabut sesi aktif
+      description: Mencabut server session, menghapus cookie dan menutup semua socket sesi ini. Sesi tidak sah
+        ->401; client tetap menghapus state lokal. Tanpa body.
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/Origin"
+      responses:
+        "204":
+          description: Berhasil.
+          headers:
+            X-Request-ID:
+              description: ID korelasi request, sama dengan request_id JSON bila ada body.
+              schema:
+                type: string
+                minLength: 1
+                maxLength: 128
+                description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+            Cache-Control:
+              description: Jangan cache data sesi, tim, taktik, atau error.
+              schema:
+                type: string
+                enum:
+                  - no-store
+            Set-Cookie:
+              description: tr_session=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax; Secure production.
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /teams:
+    get:
+      tags:
+        - teams
+      operationId: listTeams
+      summary: Tim yang diikuti
+      description: Membership aktif saja. Urutan created_at DESC, team.id DESC. Tidak ada tim ->items kosong.
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Berhasil.
+          headers:
+            X-Request-ID:
+              description: ID korelasi request, sama dengan request_id JSON bila ada body.
+              schema:
+                type: string
+                minLength: 1
+                maxLength: 128
+                description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+            Cache-Control:
+              description: Jangan cache data sesi, tim, taktik, atau error.
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamsPageResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+    post:
+      tags:
+        - teams
+      operationId: createTeam
+      summary: Buat tim dan membership owner
+      description: Satu transaksi; satu owner per tim. Pengguna boleh owner di tim A dan player di tim B. Kapasitas
+        30 termasuk owner.
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/Origin"
+      responses:
+        "201":
+          description: Berhasil.
+          headers:
+            X-Request-ID:
+              description: ID korelasi request, sama dengan request_id JSON bila ada body.
+              schema:
+                type: string
+                minLength: 1
+                maxLength: 128
+                description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+            Cache-Control:
+              description: Jangan cache data sesi, tim, taktik, atau error.
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamMembershipResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TeamCreateRequest"
+  /teams/{team_id}:
+    get:
+      tags:
+        - teams
+      operationId: getTeam
+      summary: Tim dan membership peminta
+      description: Anggota tim aktif saja; nonanggota ->404.
+      parameters:
+        - name: team_id
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+      responses:
+        "200":
+          description: Berhasil.
+          headers:
+            X-Request-ID:
+              description: ID korelasi request, sama dengan request_id JSON bila ada body.
+              schema:
+                type: string
+                minLength: 1
+                maxLength: 128
+                description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+            Cache-Control:
+              description: Jangan cache data sesi, tim, taktik, atau error.
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TeamMembershipResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /teams/{team_id}/members:
+    get:
+      tags:
+        - teams
+      operationId: listMembers
+      summary: Daftar anggota aktif
+      description: Dapat dibaca anggota aktif. Tidak mengekspos email anggota. Urutan joined_at ASC, membership.id ASC.
+      parameters:
+        - name: team_id
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Berhasil.
+          headers:
+            X-Request-ID:
+              description: ID korelasi request, sama dengan request_id JSON bila ada body.
+              schema:
+                type: string
+                minLength: 1
+                maxLength: 128
+                description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+            Cache-Control:
+              description: Jangan cache data sesi, tim, taktik, atau error.
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MembersPageResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /teams/{team_id}/members/{membership_id}:
+    delete:
+      tags:
+        - teams
+      operationId: removeMember
+      summary: Hapus pemain dan cabut akses
+      description: "Hanya owner. Owner tidak bisa menghapus diri sendiri/owner ->403. Membership id harus milik tim
+        path. Penghapusan idempotent bagi owner tim: target hilang mengembalikan 204; tidak mempengaruhi
+        membership di tim lain. Commit mengakhiri akses HTTP dan socket tim, termasuk stream yang belum ada
+        event."
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/Origin"
+        - name: team_id
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        - name: membership_id
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+      responses:
+        "204":
+          description: Berhasil.
+          headers:
+            X-Request-ID:
+              description: ID korelasi request, sama dengan request_id JSON bila ada body.
+              schema:
+                type: string
+                minLength: 1
+                maxLength: 128
+                description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+            Cache-Control:
+              description: Jangan cache data sesi, tim, taktik, atau error.
+              schema:
+                type: string
+                enum:
+                  - no-store
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /teams/{team_id}/invitations:
+    get:
+      tags:
+        - teams
+      operationId: listInvitations
+      summary: Daftar status undangan
+      description: Owner saja; status expired dihitung dari waktu server. Urutan created_at DESC, id DESC.
+        Token/hash tidak pernah dikembalikan.
+      parameters:
+        - name: team_id
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Berhasil.
+          headers:
+            X-Request-ID:
+              description: ID korelasi request, sama dengan request_id JSON bila ada body.
+              schema:
+                type: string
+                minLength: 1
+                maxLength: 128
+                description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+            Cache-Control:
+              description: Jangan cache data sesi, tim, taktik, atau error.
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvitationsPageResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+    post:
+      tags:
+        - teams
+      operationId: createInvitation
+      summary: Buat undangan pemain 7 hari
+      description: Owner saja. Tanpa body; role selalu player. Token CSPRNG >=256 bit, base64url tanpa padding, hash
+        di database, ditampilkan sekali. expires_at = created_at +168 jam. Full team ->409 team_full; undangan
+        pending tidak memesan slot.
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/Origin"
+        - name: team_id
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+      responses:
+        "201":
+          description: Berhasil.
+          headers:
+            X-Request-ID:
+              description: ID korelasi request, sama dengan request_id JSON bila ada body.
+              schema:
+                type: string
+                minLength: 1
+                maxLength: 128
+                description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+            Cache-Control:
+              description: Jangan cache data sesi, tim, taktik, atau error.
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvitationCreatedResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /teams/{team_id}/invitations/{invitation_id}:
+    delete:
+      tags:
+        - teams
+      operationId: revokeInvitation
+      summary: Cabut undangan
+      description: Owner saja. Pending ->revoked; repeated revoke/expired ->204. Sudah accepted ->410
+        invitation_used; tidak menghapus membership pemakai.
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/Origin"
+        - name: team_id
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        - name: invitation_id
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+      responses:
+        "204":
+          description: Berhasil.
+          headers:
+            X-Request-ID:
+              description: ID korelasi request, sama dengan request_id JSON bila ada body.
+              schema:
+                type: string
+                minLength: 1
+                maxLength: 128
+                description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+            Cache-Control:
+              description: Jangan cache data sesi, tim, taktik, atau error.
+              schema:
+                type: string
+                enum:
+                  - no-store
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /invitations/preview:
+    post:
+      tags:
+        - invitations
+      operationId: previewInvitation
+      summary: Detail terbatas sebelum menerima
+      description: Login wajib, token pada body. Undangan pending saja; kembalikan nama tim, id, role dan expiry.
+        Tidak ada roster/taktik sebelum join. Token salah ->404; used/revoked/expired ->410. Endpoint
+        read-only secara bisnis namun memakai POST agar token tidak masuk URL/log akses.
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/Origin"
+      responses:
+        "200":
+          description: Berhasil.
+          headers:
+            X-Request-ID:
+              description: ID korelasi request, sama dengan request_id JSON bila ada body.
+              schema:
+                type: string
+                minLength: 1
+                maxLength: 128
+                description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+            Cache-Control:
+              description: Jangan cache data sesi, tim, taktik, atau error.
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvitationPreviewResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InvitationTokenRequest"
+  /invitations/accept:
+    post:
+      tags:
+        - invitations
+      operationId: acceptInvitation
+      summary: Terima undangan sekali pakai
+      description: "Login wajib. Dalam satu transaksi: lock token dan tim, cek status/waktu/kapasitas, insert
+        membership unik (team_id,user_id), konsumsi token. Sudah anggota ->409 already_member tanpa konsumsi.
+        Kapasitas penuh ->409 team_full tanpa konsumsi. Dua penerima bersaing: tepat satu sukses; lainnya 410
+        invitation_used. Retry oleh penerima semula tetap 410; pulihkan lewat GET /teams dan GET
+        /teams/{team_id}."
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/Origin"
+      responses:
+        "200":
+          description: Berhasil.
+          headers:
+            X-Request-ID:
+              description: ID korelasi request, sama dengan request_id JSON bila ada body.
+              schema:
+                type: string
+                minLength: 1
+                maxLength: 128
+                description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+            Cache-Control:
+              description: Jangan cache data sesi, tim, taktik, atau error.
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvitationAcceptedResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InvitationTokenRequest"
+  /teams/{team_id}/tactics:
+    get:
+      tags:
+        - teams
+      operationId: listTactics
+      summary: Pustaka taktik dan thumbnail
+      description: "Owner melihat draft+shared; player hanya shared. Filter draft bagi player menghasilkan list
+        kosong. q: pencarian substring judul case-insensitive setelah trim, tanpa wildcard SQL dari client.
+        Urutan updated_at DESC, id DESC. Full snapshot per item cukup untuk thumbnail; tidak ada API thumbnail
+        generik."
+      parameters:
+        - name: team_id
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+        - name: q
+          in: query
+          schema:
+            type: string
+            minLength: 0
+            maxLength: 120
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum:
+              - draft
+              - shared
+      responses:
+        "200":
+          description: Berhasil.
+          headers:
+            X-Request-ID:
+              description: ID korelasi request, sama dengan request_id JSON bila ada body.
+              schema:
+                type: string
+                minLength: 1
+                maxLength: 128
+                description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+            Cache-Control:
+              description: Jangan cache data sesi, tim, taktik, atau error.
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TacticsPageResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+    post:
+      tags:
+        - teams
+      operationId: createTactic
+      summary: Buat draf dengan 11 marker
+      description: Owner saja. Server memakai preset kontrak, membuat marker opaque dan nomor 1..11 pada urutan
+        slot, label Pemain 1..11; slot tidak berubah selama umur taktik. Creation version 1. Tidak mendukung
+        duplikasi/playback/riwayat.
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/Origin"
+        - name: team_id
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+      responses:
+        "201":
+          description: Berhasil.
+          headers:
+            X-Request-ID:
+              description: ID korelasi request, sama dengan request_id JSON bila ada body.
+              schema:
+                type: string
+                minLength: 1
+                maxLength: 128
+                description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+            Cache-Control:
+              description: Jangan cache data sesi, tim, taktik, atau error.
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TacticMutationResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TacticCreateRequest"
+  /tactics/{tactic_id}:
+    get:
+      tags:
+        - tactics
+      operationId: getTactic
+      summary: Ambil snapshot tersimpan
+      description: Membership diperiksa; draft owner-only. Nonanggota dan draft untuk player ->404. Tidak
+        mengembalikan perubahan lokal/pending.
+      parameters:
+        - name: tactic_id
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+      responses:
+        "200":
+          description: Berhasil.
+          headers:
+            X-Request-ID:
+              description: ID korelasi request, sama dengan request_id JSON bila ada body.
+              schema:
+                type: string
+                minLength: 1
+                maxLength: 128
+                description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+            Cache-Control:
+              description: Jangan cache data sesi, tim, taktik, atau error.
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TacticResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+    patch:
+      tags:
+        - tactics
+      operationId: patchTactic
+      summary: Simpan perubahan atomik dengan versi
+      description: Owner saja. Periksa akses sebelum versi. CAS base_version wajib sama dengan versi server; satu
+        transaksi menyimpan seluruh field dan version+1, lalu tactic.updated setelah commit ke subscriber sah
+        (termasuk pengirim). Maks 11 pemain tepat, 20 panah, marker/nomor/arrow_id unik; panah titik
+        awal=akhir ditolak. formation berubah wajib players. Tidak memproses gerakan pointer per frame.
+        client_mutation_id korelasi, bukan jaminan retry idempoten.
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/Origin"
+        - name: tactic_id
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+      responses:
+        "200":
+          description: Berhasil.
+          headers:
+            X-Request-ID:
+              description: ID korelasi request, sama dengan request_id JSON bila ada body.
+              schema:
+                type: string
+                minLength: 1
+                maxLength: 128
+                description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+            Cache-Control:
+              description: Jangan cache data sesi, tim, taktik, atau error.
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TacticMutationResponse"
+              examples:
+                success:
+                  value:
+                    data:
+                      tactic:
+                        id: tac_demo
+                        team_id: team_demo
+                        title: Build up dari belakang
+                        phase: attacking
+                        formation: 4-3-3
+                        instructions: Tarik lawan ke kanan. Cari umpan diagonal ke Yoga.
+                        status: shared
+                        version: 13
+                        players:
+                          - marker_id: marker_demo_1
+                            shirt_number: 1
+                            label: Aditya
+                            x: 10
+                            y: 50
+                          - marker_id: marker_demo_2
+                            shirt_number: 3
+                            label: Bagas
+                            x: 25
+                            y: 18
+                          - marker_id: marker_demo_3
+                            shirt_number: 4
+                            label: Dimas
+                            x: 25
+                            y: 39
+                          - marker_id: marker_demo_4
+                            shirt_number: 5
+                            label: Farhan
+                            x: 25
+                            y: 61
+                          - marker_id: marker_demo_5
+                            shirt_number: 2
+                            label: Ilham
+                            x: 25
+                            y: 82
+                          - marker_id: marker_demo_6
+                            shirt_number: 8
+                            label: Naufal
+                            x: 47
+                            y: 27
+                          - marker_id: marker_demo_7
+                            shirt_number: 6
+                            label: Rizky
+                            x: 46
+                            y: 50
+                          - marker_id: marker_demo_8
+                            shirt_number: 10
+                            label: Reza
+                            x: 47
+                            y: 73
+                          - marker_id: marker_demo_9
+                            shirt_number: 11
+                            label: Yoga
+                            x: 72
+                            y: 18
+                          - marker_id: marker_demo_10
+                            shirt_number: 9
+                            label: Bima
+                            x: 78
+                            y: 50
+                          - marker_id: marker_demo_11
+                            shirt_number: 7
+                            label: Fajar
+                            x: 72
+                            y: 82
+                        arrows:
+                          - arrow_id: arrow_demo_1
+                            start_x: 43
+                            start_y: 50
+                            end_x: 72
+                            end_y: 18
+                        created_at: 2026-12-01T15:00:00Z
+                        updated_at: 2026-12-01T15:11:00Z
+                        updated_by: usr_owner_demo
+                        shared_at: 2026-12-01T15:05:00Z
+                        last_mutation_id: 33333333-3333-4333-8333-333333333333
+                      client_mutation_id: 33333333-3333-4333-8333-333333333333
+                    request_id: req_demo_001
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/VersionConflict"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TacticPatchRequest"
+  /tactics/{tactic_id}/share:
+    post:
+      tags:
+        - tactics
+      operationId: shareTactic
+      summary: Bagikan taktik tersimpan ke anggota
+      description: Owner saja, konfirmasi FE dan drain antrean sebelum request. CAS wajib; draft ->shared atomik
+        +version dan shared_at, lalu tactic.updated. shared tetap shared setelah edit. Sudah shared dengan
+        versi cocok ->200 tanpa mutasi/event; response client_mutation_id menyalin request,
+        tactic.last_mutation_id tetap mutasi terakhir. Tidak ada unshare/public link pada MVP.
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/Origin"
+        - name: tactic_id
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+      responses:
+        "200":
+          description: Berhasil.
+          headers:
+            X-Request-ID:
+              description: ID korelasi request, sama dengan request_id JSON bila ada body.
+              schema:
+                type: string
+                minLength: 1
+                maxLength: 128
+                description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+            Cache-Control:
+              description: Jangan cache data sesi, tim, taktik, atau error.
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TacticMutationResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/VersionConflict"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShareRequest"
+  /tactics/{tactic_id}/comments:
+    get:
+      tags:
+        - tactics
+      operationId: listComments
+      summary: Baca diskusi
+      description: Hanya owner pada draft; anggota pada shared. Urutan created_at DESC, id DESC; newest first,
+        reverse saat render percakapan. Tombstone tidak ditampilkan.
+      parameters:
+        - name: tactic_id
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
+      responses:
+        "200":
+          description: Berhasil.
+          headers:
+            X-Request-ID:
+              description: ID korelasi request, sama dengan request_id JSON bila ada body.
+              schema:
+                type: string
+                minLength: 1
+                maxLength: 128
+                description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+            Cache-Control:
+              description: Jangan cache data sesi, tim, taktik, atau error.
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommentsPageResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+    post:
+      tags:
+        - tactics
+      operationId: createComment
+      summary: Kirim komentar dengan retry idempoten
+      description: "Owner boleh draft/shared, player hanya shared. Kunci unik
+        (tactic_id,author_id,client_request_id) dipertahankan selama umur taktik termasuk tombstone. Body
+        dinormalisasi trim Unicode whitespace lalu dibandingkan: sama ->200 replayed true; berbeda ->409
+        idempotency_key_reused; telah dihapus ->409 comment_deleted. First insert ->201 replayed false dan
+        satu comment.created setelah commit. Otorisasi selalu mendahului replay. Tidak mengubah
+        tactic.version."
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/Origin"
+        - name: tactic_id
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+      responses:
+        "200":
+          description: Retry identik; replayed true; tidak menerbitkan event kedua.
+          headers:
+            X-Request-ID:
+              description: ID korelasi request, sama dengan request_id JSON bila ada body.
+              schema:
+                type: string
+                minLength: 1
+                maxLength: 128
+                description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+            Cache-Control:
+              description: Jangan cache data sesi, tim, taktik, atau error.
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommentCreatedResponse"
+        "201":
+          description: Berhasil.
+          headers:
+            X-Request-ID:
+              description: ID korelasi request, sama dengan request_id JSON bila ada body.
+              schema:
+                type: string
+                minLength: 1
+                maxLength: 128
+                description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+            Cache-Control:
+              description: Jangan cache data sesi, tim, taktik, atau error.
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommentCreatedResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/TooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CommentCreateRequest"
+  /tactics/{tactic_id}/comments/{comment_id}:
+    delete:
+      tags:
+        - tactics
+      operationId: deleteComment
+      summary: Hapus komentar sendiri
+      description: Akses taktik tetap wajib, penulis saja; owner tidak boleh menghapus komentar orang lain ->403.
+        Penulis mengulang DELETE ->204 dengan tombstone; id yang tidak dikenal ->404. Satu comment.deleted
+        setelah commit, tidak mengubah tactic.version. Tidak ada edit komentar. Tombstone menyimpan author,
+        request key dan hash body, bukan menampilkan isi.
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+        - $ref: "#/components/parameters/Origin"
+        - name: tactic_id
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        - name: comment_id
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+      responses:
+        "204":
+          description: Berhasil.
+          headers:
+            X-Request-ID:
+              description: ID korelasi request, sama dengan request_id JSON bila ada body.
+              schema:
+                type: string
+                minLength: 1
+                maxLength: 128
+                description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+            Cache-Control:
+              description: Jangan cache data sesi, tim, taktik, atau error.
+              schema:
+                type: string
+                enum:
+                  - no-store
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /ws/teams/{team_id}/tactics/{tactic_id}:
+    get:
+      tags:
+        - realtime
+      operationId: connectTacticStream
+      summary: Upgrade WebSocket dan initial snapshot
+      description: "Cookie sesi + Origin allowlist wajib; team_id harus sama dengan pemilik taktik. Draft
+        owner-only. Sebelum upgrade: 401/403/404; sesudah upgrade: protokol contracts/events.md. WSS produksi,
+        tanpa token sesi/undangan di URL, tanpa csrf query. Browser mengirim cookie otomatis. Pertama snapshot
+        sah, lalu ordered event per koneksi. Socket tidak menerima mutasi taktik/komentar."
+      parameters:
+        - name: team_id
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        - name: tactic_id
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        - $ref: "#/components/parameters/Origin"
+      responses:
+        "101":
+          description: Switching Protocols. Frame JSON mengikuti components.schemas.ServerEvent dan contracts/events.md.
+          headers:
+            X-Request-ID:
+              description: ID korelasi request, sama dengan request_id JSON bila ada body.
+              schema:
+                type: string
+                minLength: 1
+                maxLength: 128
+                description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+            Cache-Control:
+              description: Jangan cache data sesi, tim, taktik, atau error.
+              schema:
+                type: string
+                enum:
+                  - no-store
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+      x-websocket:
+        server_message:
+          $ref: "#/components/schemas/ServerEvent"
+        client_message:
+          $ref: "#/components/schemas/PresenceSetMessage"
+        protocol: contracts/events.md
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: tr_session
+      description: Server session opaque, bukan JWT di localStorage. Tidak pernah lewat URL.
+  parameters:
+    Origin:
+      name: Origin
+      in: header
+      required: true
+      schema:
+        type: string
+        format: uri
+      description: Origin browser wajib cocok exact allowlist pada mutasi dan upgrade WebSocket; termasuk scheme dan
+        port, tanpa path.
+    Csrf:
+      name: X-CSRF-Token
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 32
+        maxLength: 256
+      description: Token dari GET /auth/csrf atau response login/register; terikat sesi. Wajib semua mutasi,
+        termasuk login/register/logout.
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    Cursor:
+      name: cursor
+      in: query
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 2048
+      description: Opaque cursor terikat user, endpoint, tim/taktik, filter dan sort. Pertahankan filter dan limit
+        selama traversal; invalid cursor ->400.
+  schemas:
+    User:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        name:
+          type: string
+          minLength: 2
+          maxLength: 60
+        email:
+          type: string
+          format: email
+          maxLength: 254
+      required:
+        - id
+        - name
+        - email
+    PublicUser:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        name:
+          type: string
+          minLength: 2
+          maxLength: 60
+      required:
+        - id
+        - name
+    Team:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        name:
+          type: string
+          minLength: 2
+          maxLength: 60
+        owner_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        created_at:
+          type: string
+          format: date-time
+          pattern: Z$
+          description: ISO 8601 UTC dengan suffix Z.
+      required:
+        - id
+        - name
+        - owner_id
+        - created_at
+    Membership:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        team_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        user:
+          $ref: "#/components/schemas/PublicUser"
+        role:
+          type: string
+          enum:
+            - owner
+            - player
+        joined_at:
+          type: string
+          format: date-time
+          pattern: Z$
+          description: ISO 8601 UTC dengan suffix Z.
+      required:
+        - id
+        - team_id
+        - user
+        - role
+        - joined_at
+    TeamMembership:
+      type: object
+      additionalProperties: false
+      properties:
+        team:
+          $ref: "#/components/schemas/Team"
+        membership:
+          $ref: "#/components/schemas/Membership"
+      required:
+        - team
+        - membership
+    Session:
+      type: object
+      additionalProperties: false
+      properties:
+        user:
+          $ref: "#/components/schemas/User"
+        csrf_token:
+          type: string
+          minLength: 32
+          maxLength: 256
+        session_expires_at:
+          type: string
+          format: date-time
+          pattern: Z$
+          description: ISO 8601 UTC dengan suffix Z.
+      required:
+        - user
+        - csrf_token
+        - session_expires_at
+    Csrf:
+      type: object
+      additionalProperties: false
+      properties:
+        csrf_token:
+          type: string
+          minLength: 32
+          maxLength: 256
+      required:
+        - csrf_token
+    RegisterRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 60
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        password:
+          type: string
+          minLength: 12
+          maxLength: 128
+          writeOnly: true
+          description: 12–128 Unicode code point; tidak di-trim. Password manager/paste didukung.
+      required:
+        - name
+        - email
+        - password
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        password:
+          type: string
+          minLength: 1
+          maxLength: 128
+          writeOnly: true
+      required:
+        - email
+        - password
+    TeamCreateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 60
+      required:
+        - name
+    Invitation:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        team_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        role:
+          type: string
+          enum:
+            - player
+        status:
+          type: string
+          enum:
+            - pending
+            - accepted
+            - revoked
+            - expired
+        created_at:
+          type: string
+          format: date-time
+          pattern: Z$
+          description: ISO 8601 UTC dengan suffix Z.
+        expires_at:
+          type: string
+          format: date-time
+          pattern: Z$
+          description: ISO 8601 UTC dengan suffix Z.
+        accepted_by:
+          type: string
+          minLength: 1
+          maxLength: 128
+          nullable: true
+        accepted_at:
+          type: string
+          format: date-time
+          pattern: Z$
+          description: ISO 8601 UTC dengan suffix Z.
+          nullable: true
+        revoked_at:
+          type: string
+          format: date-time
+          pattern: Z$
+          description: ISO 8601 UTC dengan suffix Z.
+          nullable: true
+      required:
+        - id
+        - team_id
+        - role
+        - status
+        - created_at
+        - expires_at
+        - accepted_by
+        - accepted_at
+        - revoked_at
+    InvitationCreated:
+      type: object
+      additionalProperties: false
+      properties:
+        invitation:
+          $ref: "#/components/schemas/Invitation"
+        token:
+          type: string
+          minLength: 32
+          maxLength: 128
+          pattern: ^[A-Za-z0-9_-]+$
+          description: Rahasia sekali ditampilkan pada create; contoh selalu token fiktif. Simpan hash saja. Jangan log,
+            masukkan query/path, analytics, atau cache.
+      required:
+        - invitation
+        - token
+    InvitationTokenRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        token:
+          type: string
+          minLength: 32
+          maxLength: 128
+          pattern: ^[A-Za-z0-9_-]+$
+          writeOnly: true
+      required:
+        - token
+    InvitationPreview:
+      type: object
+      additionalProperties: false
+      properties:
+        team:
+          type: object
+          additionalProperties: false
+          properties:
+            id:
+              type: string
+              minLength: 1
+              maxLength: 128
+              description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+            name:
+              type: string
+              minLength: 2
+              maxLength: 60
+          required:
+            - id
+            - name
+        role:
+          type: string
+          enum:
+            - player
+        expires_at:
+          type: string
+          format: date-time
+          pattern: Z$
+          description: ISO 8601 UTC dengan suffix Z.
+      required:
+        - team
+        - role
+        - expires_at
+    InvitationAccepted:
+      type: object
+      additionalProperties: false
+      properties:
+        invitation_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        team:
+          $ref: "#/components/schemas/Team"
+        membership:
+          $ref: "#/components/schemas/Membership"
+      required:
+        - invitation_id
+        - team
+        - membership
+    PlayerMarker:
+      type: object
+      additionalProperties: false
+      properties:
+        marker_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        shirt_number:
+          type: integer
+          minimum: 1
+          maximum: 99
+        label:
+          type: string
+          minLength: 1
+          maxLength: 40
+        x:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: Persentase relatif. X dari kiri ke kanan; Y dari atas ke bawah. Presisi penyimpanan maksimum 2
+            desimal, pembulatan half-up oleh server.
+        y:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: Persentase relatif. X dari kiri ke kanan; Y dari atas ke bawah. Presisi penyimpanan maksimum 2
+            desimal, pembulatan half-up oleh server.
+      required:
+        - marker_id
+        - shirt_number
+        - label
+        - x
+        - y
+    Arrow:
+      type: object
+      additionalProperties: false
+      properties:
+        arrow_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        start_x:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: Persentase relatif. X dari kiri ke kanan; Y dari atas ke bawah. Presisi penyimpanan maksimum 2
+            desimal, pembulatan half-up oleh server.
+        start_y:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: Persentase relatif. X dari kiri ke kanan; Y dari atas ke bawah. Presisi penyimpanan maksimum 2
+            desimal, pembulatan half-up oleh server.
+        end_x:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: Persentase relatif. X dari kiri ke kanan; Y dari atas ke bawah. Presisi penyimpanan maksimum 2
+            desimal, pembulatan half-up oleh server.
+        end_y:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: Persentase relatif. X dari kiri ke kanan; Y dari atas ke bawah. Presisi penyimpanan maksimum 2
+            desimal, pembulatan half-up oleh server.
+      required:
+        - arrow_id
+        - start_x
+        - start_y
+        - end_x
+        - end_y
+    Tactic:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        team_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        title:
+          type: string
+          minLength: 2
+          maxLength: 120
+        phase:
+          type: string
+          enum:
+            - attacking
+            - defending
+            - transition
+            - set_piece
+        formation:
+          type: string
+          enum:
+            - 4-3-3
+            - 4-4-2
+        instructions:
+          type: string
+          minLength: 0
+          maxLength: 5000
+        status:
+          type: string
+          enum:
+            - draft
+            - shared
+        version:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        players:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlayerMarker"
+          minItems: 11
+          maxItems: 11
+        arrows:
+          type: array
+          items:
+            $ref: "#/components/schemas/Arrow"
+          maxItems: 20
+        created_at:
+          type: string
+          format: date-time
+          pattern: Z$
+          description: ISO 8601 UTC dengan suffix Z.
+        updated_at:
+          type: string
+          format: date-time
+          pattern: Z$
+          description: ISO 8601 UTC dengan suffix Z.
+        updated_by:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        shared_at:
+          type: string
+          format: date-time
+          pattern: Z$
+          description: ISO 8601 UTC dengan suffix Z.
+          nullable: true
+        last_mutation_id:
+          type: string
+          format: uuid
+      required:
+        - id
+        - team_id
+        - title
+        - phase
+        - formation
+        - instructions
+        - status
+        - version
+        - players
+        - arrows
+        - created_at
+        - updated_at
+        - updated_by
+        - shared_at
+        - last_mutation_id
+      description: Snapshot lengkap state tersimpan. Marker_id, urutan slot pemain, dan shirt_number unik; marker
+        bukan membership. Hanya owner melihat draft. shared_at null tepat saat draft. Status tidak berubah
+        melalui PATCH.
+    TacticCreateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 2
+          maxLength: 120
+        formation:
+          type: string
+          enum:
+            - 4-3-3
+            - 4-4-2
+        phase:
+          type: string
+          enum:
+            - attacking
+            - defending
+            - transition
+            - set_piece
+        instructions:
+          type: string
+          minLength: 0
+          maxLength: 5000
+        client_mutation_id:
+          type: string
+          format: uuid
+      required:
+        - title
+        - formation
+        - phase
+        - client_mutation_id
+      description: Server membuat 11 marker preset, arrows kosong, instructions default string kosong, status draft,
+        version 1. Tidak idempoten; cegah double submit.
+    TacticPatchRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        base_version:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        client_mutation_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          minLength: 2
+          maxLength: 120
+        phase:
+          type: string
+          enum:
+            - attacking
+            - defending
+            - transition
+            - set_piece
+        instructions:
+          type: string
+          minLength: 0
+          maxLength: 5000
+        formation:
+          type: string
+          enum:
+            - 4-3-3
+            - 4-4-2
+        players:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlayerMarker"
+          minItems: 11
+          maxItems: 11
+        arrows:
+          type: array
+          items:
+            $ref: "#/components/schemas/Arrow"
+          maxItems: 20
+      required:
+        - base_version
+        - client_mutation_id
+      description: Partial object replacement, bukan JSON Patch. Wajib >=1 field editable. players/arrows mengganti
+        array penuh. players wajib mempertahankan marker_id dan urutan slot awal; semua nomor unik. Jika
+        formation dikirim, players wajib disertakan meski formasi sama. Field absent dipertahankan; null
+        ditolak. Setiap PATCH sukses menaikkan version 1 termasuk nilai identik.
+      anyOf:
+        - required:
+            - title
+        - required:
+            - phase
+        - required:
+            - instructions
+        - required:
+            - formation
+        - required:
+            - players
+        - required:
+            - arrows
+      allOf:
+        - anyOf:
+            - not:
+                required:
+                  - formation
+            - required:
+                - players
+    ShareRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        base_version:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        client_mutation_id:
+          type: string
+          format: uuid
+      required:
+        - base_version
+        - client_mutation_id
+      description: Kirim hanya setelah seluruh perubahan diakui. draft -> shared menaikkan version 1. shared ->
+        shared dengan versi cocok mengembalikan state yang sama tanpa event/version baru. Versi basi tetap
+        409.
+    TacticMutation:
+      type: object
+      additionalProperties: false
+      properties:
+        tactic:
+          $ref: "#/components/schemas/Tactic"
+        client_mutation_id:
+          type: string
+          format: uuid
+      required:
+        - tactic
+        - client_mutation_id
+    CommentCreateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        body:
+          type: string
+          minLength: 1
+          maxLength: 1000
+        client_request_id:
+          type: string
+          format: uuid
+      required:
+        - body
+        - client_request_id
+      description: body di-trim; whitespace-only ditolak. Kunci unik (tactic_id, author_id, client_request_id).
+        Retry identik mengembalikan komentar semula, bukan insert baru.
+    Comment:
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        tactic_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        author:
+          $ref: "#/components/schemas/PublicUser"
+        body:
+          type: string
+          minLength: 1
+          maxLength: 1000
+        client_request_id:
+          type: string
+          format: uuid
+        created_at:
+          type: string
+          format: date-time
+          pattern: Z$
+          description: ISO 8601 UTC dengan suffix Z.
+      required:
+        - id
+        - tactic_id
+        - author
+        - body
+        - client_request_id
+        - created_at
+    CommentCreated:
+      type: object
+      additionalProperties: false
+      properties:
+        comment:
+          $ref: "#/components/schemas/Comment"
+        replayed:
+          type: boolean
+      required:
+        - comment
+        - replayed
+    Page:
+      type: object
+      additionalProperties: false
+      properties:
+        next_cursor:
+          type: string
+          minLength: 1
+          maxLength: 2048
+          nullable: true
+        has_more:
+          type: boolean
+      required:
+        - next_cursor
+        - has_more
+      description: "Terminal: next_cursor null dan has_more false; selain itu cursor non-null dan has_more true.
+        Tidak ada total count."
+    TeamsPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TeamMembership"
+        page:
+          $ref: "#/components/schemas/Page"
+      required:
+        - items
+        - page
+    MembersPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Membership"
+        page:
+          $ref: "#/components/schemas/Page"
+      required:
+        - items
+        - page
+    InvitationsPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Invitation"
+        page:
+          $ref: "#/components/schemas/Page"
+      required:
+        - items
+        - page
+    TacticsPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Tactic"
+        page:
+          $ref: "#/components/schemas/Page"
+      required:
+        - items
+        - page
+    CommentsPage:
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Comment"
+        page:
+          $ref: "#/components/schemas/Page"
+      required:
+        - items
+        - page
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          properties:
+            code:
+              type: string
+              enum:
+                - validation_failed
+                - invalid_json
+                - invalid_cursor
+                - unauthenticated
+                - invalid_credentials
+                - forbidden
+                - csrf_invalid
+                - origin_not_allowed
+                - not_found
+                - version_conflict
+                - email_in_use
+                - team_full
+                - already_member
+                - idempotency_key_reused
+                - comment_deleted
+                - invitation_expired
+                - invitation_revoked
+                - invitation_used
+                - payload_too_large
+                - unsupported_media_type
+                - rate_limited
+                - internal_error
+                - service_unavailable
+            message:
+              type: string
+              minLength: 1
+              maxLength: 500
+            fields:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                properties:
+                  path:
+                    type: string
+                    minLength: 1
+                    maxLength: 256
+                    description: JSON Pointer RFC 6901, contoh /players/6/x; /cursor untuk query cursor.
+                  code:
+                    type: string
+                    enum:
+                      - required
+                      - invalid
+                      - out_of_range
+                      - too_short
+                      - too_long
+                      - duplicate
+                      - immutable
+                      - unknown_field
+                  message:
+                    type: string
+                    minLength: 1
+                    maxLength: 500
+                required:
+                  - path
+                  - code
+                  - message
+              minItems: 1
+            details:
+              type: object
+              additionalProperties: true
+          required:
+            - code
+            - message
+        request_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+      required:
+        - error
+        - request_id
+    VersionConflict:
+      type: object
+      additionalProperties: false
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          properties:
+            code:
+              type: string
+              enum:
+                - version_conflict
+            message:
+              type: string
+              minLength: 1
+              maxLength: 500
+            details:
+              type: object
+              additionalProperties: false
+              properties:
+                base_version:
+                  type: integer
+                  minimum: 1
+                  maximum: 2147483647
+                current_version:
+                  type: integer
+                  minimum: 1
+                  maximum: 2147483647
+                current_tactic:
+                  $ref: "#/components/schemas/Tactic"
+              required:
+                - base_version
+                - current_version
+                - current_tactic
+          required:
+            - code
+            - message
+            - details
+        request_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+      required:
+        - error
+        - request_id
+    Presence:
+      type: object
+      additionalProperties: false
+      properties:
+        user:
+          $ref: "#/components/schemas/PublicUser"
+        role:
+          type: string
+          enum:
+            - owner
+            - player
+        connection_count:
+          type: integer
+          minimum: 1
+        is_editing:
+          type: boolean
+          description: True hanya owner dengan lease presence aktif; bukan bukti simpan.
+      required:
+        - user
+        - role
+        - connection_count
+        - is_editing
+    Snapshot:
+      type: object
+      additionalProperties: false
+      properties:
+        tactic:
+          $ref: "#/components/schemas/Tactic"
+        viewer_membership:
+          $ref: "#/components/schemas/Membership"
+        comments:
+          $ref: "#/components/schemas/CommentsPage"
+        presence:
+          type: array
+          items:
+            $ref: "#/components/schemas/Presence"
+      required:
+        - tactic
+        - viewer_membership
+        - comments
+        - presence
+    SnapshotEvent:
+      type: object
+      additionalProperties: false
+      properties:
+        event_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        sequence:
+          type: integer
+          minimum: 1
+        tactic_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        type:
+          type: string
+          enum:
+            - snapshot
+        version:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        payload:
+          $ref: "#/components/schemas/Snapshot"
+        server_timestamp:
+          type: string
+          format: date-time
+          pattern: Z$
+          description: ISO 8601 UTC dengan suffix Z.
+      required:
+        - event_id
+        - sequence
+        - tactic_id
+        - type
+        - version
+        - payload
+        - server_timestamp
+      description: Pesan pertama tiap koneksi, sequence 1; version sama dengan payload.tactic.version. Snapshot
+        bukan event historis.
+    TacticUpdatedEvent:
+      type: object
+      additionalProperties: false
+      properties:
+        event_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        sequence:
+          type: integer
+          minimum: 1
+        tactic_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        type:
+          type: string
+          enum:
+            - tactic.updated
+        version:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        payload:
+          $ref: "#/components/schemas/TacticMutation"
+        server_timestamp:
+          type: string
+          format: date-time
+          pattern: Z$
+          description: ISO 8601 UTC dengan suffix Z.
+      required:
+        - event_id
+        - sequence
+        - tactic_id
+        - type
+        - version
+        - payload
+        - server_timestamp
+      description: Diterbitkan setelah commit. Payload snapshot lengkap, bukan delta. Correlation client_mutation_id
+        sama dengan request dan response.
+    CommentCreatedEvent:
+      type: object
+      additionalProperties: false
+      properties:
+        event_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        sequence:
+          type: integer
+          minimum: 1
+        tactic_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        type:
+          type: string
+          enum:
+            - comment.created
+        version:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        payload:
+          type: object
+          additionalProperties: false
+          properties:
+            comment:
+              $ref: "#/components/schemas/Comment"
+          required:
+            - comment
+        server_timestamp:
+          type: string
+          format: date-time
+          pattern: Z$
+          description: ISO 8601 UTC dengan suffix Z.
+      required:
+        - event_id
+        - sequence
+        - tactic_id
+        - type
+        - version
+        - payload
+        - server_timestamp
+      description: Tidak menaikkan tactic.version; deduplikasi dengan comment.id dan client_request_id milik penulis.
+    CommentDeletedEvent:
+      type: object
+      additionalProperties: false
+      properties:
+        event_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        sequence:
+          type: integer
+          minimum: 1
+        tactic_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        type:
+          type: string
+          enum:
+            - comment.deleted
+        version:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        payload:
+          type: object
+          additionalProperties: false
+          properties:
+            comment_id:
+              type: string
+              minLength: 1
+              maxLength: 128
+              description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+            deleted_at:
+              type: string
+              format: date-time
+              pattern: Z$
+              description: ISO 8601 UTC dengan suffix Z.
+          required:
+            - comment_id
+            - deleted_at
+        server_timestamp:
+          type: string
+          format: date-time
+          pattern: Z$
+          description: ISO 8601 UTC dengan suffix Z.
+      required:
+        - event_id
+        - sequence
+        - tactic_id
+        - type
+        - version
+        - payload
+        - server_timestamp
+      description: Tidak menaikkan tactic.version; simpan tombstone supaya response lama tidak menghidupkan komentar
+        kembali.
+    PresenceChangedEvent:
+      type: object
+      additionalProperties: false
+      properties:
+        event_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        sequence:
+          type: integer
+          minimum: 1
+        tactic_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        type:
+          type: string
+          enum:
+            - presence.changed
+        version:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        payload:
+          type: object
+          additionalProperties: false
+          properties:
+            presence:
+              type: array
+              items:
+                $ref: "#/components/schemas/Presence"
+          required:
+            - presence
+        server_timestamp:
+          type: string
+          format: date-time
+          pattern: Z$
+          description: ISO 8601 UTC dengan suffix Z.
+      required:
+        - event_id
+        - sequence
+        - tactic_id
+        - type
+        - version
+        - payload
+        - server_timestamp
+      description: Mengganti seluruh daftar presence; tidak persisten dan tidak menaikkan tactic.version.
+    AccessRevokedEvent:
+      type: object
+      additionalProperties: false
+      properties:
+        event_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        sequence:
+          type: integer
+          minimum: 1
+        tactic_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        type:
+          type: string
+          enum:
+            - access.revoked
+        version:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        payload:
+          type: object
+          additionalProperties: false
+          properties:
+            reason:
+              type: string
+              enum:
+                - membership_removed
+                - session_expired
+                - session_revoked
+          required:
+            - reason
+        server_timestamp:
+          type: string
+          format: date-time
+          pattern: Z$
+          description: ISO 8601 UTC dengan suffix Z.
+      required:
+        - event_id
+        - sequence
+        - tactic_id
+        - type
+        - version
+        - payload
+        - server_timestamp
+      description: Terminal. version adalah versi terakhir yang sah dikirim koneksi ini; tidak mengungkap state baru.
+    ServerEvent:
+      oneOf:
+        - $ref: "#/components/schemas/SnapshotEvent"
+        - $ref: "#/components/schemas/TacticUpdatedEvent"
+        - $ref: "#/components/schemas/CommentCreatedEvent"
+        - $ref: "#/components/schemas/CommentDeletedEvent"
+        - $ref: "#/components/schemas/PresenceChangedEvent"
+        - $ref: "#/components/schemas/AccessRevokedEvent"
+      discriminator:
+        propertyName: type
+        mapping:
+          snapshot: "#/components/schemas/SnapshotEvent"
+          tactic.updated: "#/components/schemas/TacticUpdatedEvent"
+          comment.created: "#/components/schemas/CommentCreatedEvent"
+          comment.deleted: "#/components/schemas/CommentDeletedEvent"
+          presence.changed: "#/components/schemas/PresenceChangedEvent"
+          access.revoked: "#/components/schemas/AccessRevokedEvent"
+    PresenceSetMessage:
+      type: object
+      additionalProperties: false
+      properties:
+        type:
+          type: string
+          enum:
+            - presence.set
+        payload:
+          type: object
+          additionalProperties: false
+          properties:
+            is_editing:
+              type: boolean
+          required:
+            - is_editing
+      required:
+        - type
+        - payload
+    SessionResponse:
+      type: object
+      additionalProperties: false
+      properties:
+        data:
+          $ref: "#/components/schemas/Session"
+        request_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+      required:
+        - data
+        - request_id
+    CsrfResponse:
+      type: object
+      additionalProperties: false
+      properties:
+        data:
+          $ref: "#/components/schemas/Csrf"
+        request_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+      required:
+        - data
+        - request_id
+    TeamMembershipResponse:
+      type: object
+      additionalProperties: false
+      properties:
+        data:
+          $ref: "#/components/schemas/TeamMembership"
+        request_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+      required:
+        - data
+        - request_id
+    TeamsPageResponse:
+      type: object
+      additionalProperties: false
+      properties:
+        data:
+          $ref: "#/components/schemas/TeamsPage"
+        request_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+      required:
+        - data
+        - request_id
+    MembersPageResponse:
+      type: object
+      additionalProperties: false
+      properties:
+        data:
+          $ref: "#/components/schemas/MembersPage"
+        request_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+      required:
+        - data
+        - request_id
+    InvitationsPageResponse:
+      type: object
+      additionalProperties: false
+      properties:
+        data:
+          $ref: "#/components/schemas/InvitationsPage"
+        request_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+      required:
+        - data
+        - request_id
+    InvitationCreatedResponse:
+      type: object
+      additionalProperties: false
+      properties:
+        data:
+          $ref: "#/components/schemas/InvitationCreated"
+        request_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+      required:
+        - data
+        - request_id
+    InvitationPreviewResponse:
+      type: object
+      additionalProperties: false
+      properties:
+        data:
+          $ref: "#/components/schemas/InvitationPreview"
+        request_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+      required:
+        - data
+        - request_id
+    InvitationAcceptedResponse:
+      type: object
+      additionalProperties: false
+      properties:
+        data:
+          $ref: "#/components/schemas/InvitationAccepted"
+        request_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+      required:
+        - data
+        - request_id
+    TacticsPageResponse:
+      type: object
+      additionalProperties: false
+      properties:
+        data:
+          $ref: "#/components/schemas/TacticsPage"
+        request_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+      required:
+        - data
+        - request_id
+    TacticResponse:
+      type: object
+      additionalProperties: false
+      properties:
+        data:
+          $ref: "#/components/schemas/Tactic"
+        request_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+      required:
+        - data
+        - request_id
+    TacticMutationResponse:
+      type: object
+      additionalProperties: false
+      properties:
+        data:
+          $ref: "#/components/schemas/TacticMutation"
+        request_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+      required:
+        - data
+        - request_id
+    CommentsPageResponse:
+      type: object
+      additionalProperties: false
+      properties:
+        data:
+          $ref: "#/components/schemas/CommentsPage"
+        request_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+      required:
+        - data
+        - request_id
+    CommentCreatedResponse:
+      type: object
+      additionalProperties: false
+      properties:
+        data:
+          $ref: "#/components/schemas/CommentCreated"
+        request_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+      required:
+        - data
+        - request_id
+  responses:
+    BadRequest:
+      description: "400: JSON malformed (invalid_json) atau cursor salah/tidak cocok konteks (invalid_cursor)."
+      headers:
+        X-Request-ID:
+          description: ID korelasi request, sama dengan request_id JSON bila ada body.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        Cache-Control:
+          description: Jangan cache data sesi, tim, taktik, atau error.
+          schema:
+            type: string
+            enum:
+              - no-store
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unauthorized:
+      description: "401: sesi tidak ada, kedaluwarsa/dicabut, atau kredensial login salah. Jangan membedakan akun
+        login yang tidak ada."
+      headers:
+        X-Request-ID:
+          description: ID korelasi request, sama dengan request_id JSON bila ada body.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        Cache-Control:
+          description: Jangan cache data sesi, tim, taktik, atau error.
+          schema:
+            type: string
+            enum:
+              - no-store
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Forbidden:
+      description: "403: resource terlihat tetapi aksi tidak diizinkan (forbidden), CSRF tidak sah (csrf_invalid),
+        atau Origin tidak diizinkan (origin_not_allowed)."
+      headers:
+        X-Request-ID:
+          description: ID korelasi request, sama dengan request_id JSON bila ada body.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        Cache-Control:
+          description: Jangan cache data sesi, tim, taktik, atau error.
+          schema:
+            type: string
+            enum:
+              - no-store
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          examples:
+            denied:
+              value:
+                error:
+                  code: forbidden
+                  message: Hanya pelatih pemilik yang dapat mengubah taktik.
+                request_id: req_demo_error
+    NotFound:
+      description: "404: tidak ada atau tersembunyi; mencakup resource tim lain, draft untuk pemain, komentar taktik
+        lain, token undangan tidak dikenal."
+      headers:
+        X-Request-ID:
+          description: ID korelasi request, sama dengan request_id JSON bila ada body.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        Cache-Control:
+          description: Jangan cache data sesi, tim, taktik, atau error.
+          schema:
+            type: string
+            enum:
+              - no-store
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    VersionConflict:
+      description: "409 version_conflict: base_version berbeda. Tidak ada write/event; current_tactic hanya
+        diberikan setelah otorisasi."
+      headers:
+        X-Request-ID:
+          description: ID korelasi request, sama dengan request_id JSON bila ada body.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        Cache-Control:
+          description: Jangan cache data sesi, tim, taktik, atau error.
+          schema:
+            type: string
+            enum:
+              - no-store
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/VersionConflict"
+          examples:
+            conflict:
+              value:
+                error:
+                  code: version_conflict
+                  message: Versi server lebih baru. Perubahan lokal belum disimpan.
+                  details:
+                    base_version: 12
+                    current_version: 13
+                    current_tactic:
+                      id: tac_demo
+                      team_id: team_demo
+                      title: Build up dari belakang
+                      phase: attacking
+                      formation: 4-3-3
+                      instructions: Tarik lawan ke kanan. Cari umpan diagonal ke Yoga.
+                      status: shared
+                      version: 13
+                      players:
+                        - marker_id: marker_demo_1
+                          shirt_number: 1
+                          label: Aditya
+                          x: 10
+                          y: 50
+                        - marker_id: marker_demo_2
+                          shirt_number: 3
+                          label: Bagas
+                          x: 25
+                          y: 18
+                        - marker_id: marker_demo_3
+                          shirt_number: 4
+                          label: Dimas
+                          x: 25
+                          y: 39
+                        - marker_id: marker_demo_4
+                          shirt_number: 5
+                          label: Farhan
+                          x: 25
+                          y: 61
+                        - marker_id: marker_demo_5
+                          shirt_number: 2
+                          label: Ilham
+                          x: 25
+                          y: 82
+                        - marker_id: marker_demo_6
+                          shirt_number: 8
+                          label: Naufal
+                          x: 47
+                          y: 27
+                        - marker_id: marker_demo_7
+                          shirt_number: 6
+                          label: Rizky
+                          x: 46
+                          y: 50
+                        - marker_id: marker_demo_8
+                          shirt_number: 10
+                          label: Reza
+                          x: 47
+                          y: 73
+                        - marker_id: marker_demo_9
+                          shirt_number: 11
+                          label: Yoga
+                          x: 72
+                          y: 18
+                        - marker_id: marker_demo_10
+                          shirt_number: 9
+                          label: Bima
+                          x: 78
+                          y: 50
+                        - marker_id: marker_demo_11
+                          shirt_number: 7
+                          label: Fajar
+                          x: 72
+                          y: 82
+                      arrows:
+                        - arrow_id: arrow_demo_1
+                          start_x: 43
+                          start_y: 50
+                          end_x: 72
+                          end_y: 18
+                      created_at: 2026-12-01T15:00:00Z
+                      updated_at: 2026-12-01T15:11:00Z
+                      updated_by: usr_owner_demo
+                      shared_at: 2026-12-01T15:05:00Z
+                      last_mutation_id: 33333333-3333-4333-8333-333333333333
+                request_id: req_demo_error
+    Conflict:
+      description: "409: konflik aturan bisnis; lihat code spesifik endpoint. Tidak mengubah state."
+      headers:
+        X-Request-ID:
+          description: ID korelasi request, sama dengan request_id JSON bila ada body.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        Cache-Control:
+          description: Jangan cache data sesi, tim, taktik, atau error.
+          schema:
+            type: string
+            enum:
+              - no-store
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Gone:
+      description: "410: invitation_expired, invitation_revoked, atau invitation_used. Sekali dipakai tetap 410
+        untuk pemakai asal."
+      headers:
+        X-Request-ID:
+          description: ID korelasi request, sama dengan request_id JSON bila ada body.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        Cache-Control:
+          description: Jangan cache data sesi, tim, taktik, atau error.
+          schema:
+            type: string
+            enum:
+              - no-store
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    TooLarge:
+      description: "413 payload_too_large: body HTTP >64 KiB."
+      headers:
+        X-Request-ID:
+          description: ID korelasi request, sama dengan request_id JSON bila ada body.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        Cache-Control:
+          description: Jangan cache data sesi, tim, taktik, atau error.
+          schema:
+            type: string
+            enum:
+              - no-store
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    UnsupportedMediaType:
+      description: "415 unsupported_media_type: body bukan application/json."
+      headers:
+        X-Request-ID:
+          description: ID korelasi request, sama dengan request_id JSON bila ada body.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        Cache-Control:
+          description: Jangan cache data sesi, tim, taktik, atau error.
+          schema:
+            type: string
+            enum:
+              - no-store
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unprocessable:
+      description: "422 validation_failed: JSON sah tetapi field/nilai melanggar schema atau aturan lintas field."
+      headers:
+        X-Request-ID:
+          description: ID korelasi request, sama dengan request_id JSON bila ada body.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        Cache-Control:
+          description: Jangan cache data sesi, tim, taktik, atau error.
+          schema:
+            type: string
+            enum:
+              - no-store
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+          examples:
+            invalid:
+              value:
+                error:
+                  code: validation_failed
+                  message: Koordinat pemain tidak valid.
+                  fields:
+                    - path: /players/6/x
+                      code: out_of_range
+                      message: X harus antara 0 dan 100.
+                request_id: req_demo_error
+    RateLimited:
+      description: 429 rate_limited. Retry hanya sesuai kebijakan operasi.
+      headers:
+        X-Request-ID:
+          description: ID korelasi request, sama dengan request_id JSON bila ada body.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        Cache-Control:
+          schema:
+            type: string
+            enum:
+              - no-store
+        Retry-After:
+          description: Detik minimum sebelum coba lagi.
+          schema:
+            type: integer
+            minimum: 1
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Internal:
+      description: "500 internal_error: pesan generik, tanpa SQL, credential, atau stack trace."
+      headers:
+        X-Request-ID:
+          description: ID korelasi request, sama dengan request_id JSON bila ada body.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        Cache-Control:
+          description: Jangan cache data sesi, tim, taktik, atau error.
+          schema:
+            type: string
+            enum:
+              - no-store
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Unavailable:
+      description: "503 service_unavailable: layanan sementara tidak tersedia."
+      headers:
+        X-Request-ID:
+          description: ID korelasi request, sama dengan request_id JSON bila ada body.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+            description: String opaque, case-sensitive; jangan ditafsirkan atau diurutkan oleh frontend.
+        Cache-Control:
+          description: Jangan cache data sesi, tim, taktik, atau error.
+          schema:
+            type: string
+            enum:
+              - no-store
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"

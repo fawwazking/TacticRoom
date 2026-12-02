@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "invitation_used",
+    "message": "Undangan sudah dipakai. Minta tautan baru."
+  },
+  "request_id": "req_demo_error"
+}

@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "idempotency_key_reused",
+    "message": "client_request_id sudah digunakan dengan isi yang berbeda."
+  },
+  "request_id": "req_demo_error"
+}

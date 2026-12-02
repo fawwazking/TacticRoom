@@ -1,0 +1,24 @@
+# Local credentials and environment overrides
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.pfx
+
+# Dependencies, builds and test output
+node_modules/
+dist/
+coverage/
+test-results/
+*.tsbuildinfo
+*.log
+*.exe
+bin/
+.postgres-data/
+
+# Local tooling
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

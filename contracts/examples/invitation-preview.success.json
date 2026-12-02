@@ -1,0 +1,11 @@
+{
+  "data": {
+    "team": {
+      "id": "team_demo",
+      "name": "Garuda Muda FC"
+    },
+    "role": "player",
+    "expires_at": "2026-12-08T15:00:00Z"
+  },
+  "request_id": "req_demo_001"
+}

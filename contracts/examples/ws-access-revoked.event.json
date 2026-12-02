@@ -1,0 +1,11 @@
+{
+  "event_id": "evt_demo_6",
+  "sequence": 6,
+  "tactic_id": "tac_demo",
+  "type": "access.revoked",
+  "version": 13,
+  "payload": {
+    "reason": "membership_removed"
+  },
+  "server_timestamp": "2026-12-01T15:11:01Z"
+}

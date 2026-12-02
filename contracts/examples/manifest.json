@@ -1,0 +1,298 @@
+{
+  "description": "Semua data fiktif. Schema, arah request/response dan status diverifikasi validate.cjs; event memakai schema OpenAPI x-websocket.",
+  "fixtures": [
+    {
+      "file": "auth-session.success.json",
+      "schema": "#/components/schemas/SessionResponse",
+      "operation_id": "login",
+      "direction": "response",
+      "status": 200
+    },
+    {
+      "file": "auth-csrf.success.json",
+      "schema": "#/components/schemas/CsrfResponse",
+      "operation_id": "getCsrf",
+      "direction": "response",
+      "status": 200
+    },
+    {
+      "file": "auth-register.request.json",
+      "schema": "#/components/schemas/RegisterRequest",
+      "operation_id": "register",
+      "direction": "request"
+    },
+    {
+      "file": "auth-login.request.json",
+      "schema": "#/components/schemas/LoginRequest",
+      "operation_id": "login",
+      "direction": "request"
+    },
+    {
+      "file": "team-create.request.json",
+      "schema": "#/components/schemas/TeamCreateRequest",
+      "operation_id": "createTeam",
+      "direction": "request"
+    },
+    {
+      "file": "team.success.json",
+      "schema": "#/components/schemas/TeamMembershipResponse",
+      "operation_id": "createTeam",
+      "direction": "response",
+      "status": 201
+    },
+    {
+      "file": "teams.success.json",
+      "schema": "#/components/schemas/TeamsPageResponse",
+      "operation_id": "listTeams",
+      "direction": "response",
+      "status": 200
+    },
+    {
+      "file": "members.success.json",
+      "schema": "#/components/schemas/MembersPageResponse",
+      "operation_id": "listMembers",
+      "direction": "response",
+      "status": 200
+    },
+    {
+      "file": "invitation-create.success.json",
+      "schema": "#/components/schemas/InvitationCreatedResponse",
+      "operation_id": "createInvitation",
+      "direction": "response",
+      "status": 201
+    },
+    {
+      "file": "invitations.success.json",
+      "schema": "#/components/schemas/InvitationsPageResponse",
+      "operation_id": "listInvitations",
+      "direction": "response",
+      "status": 200
+    },
+    {
+      "file": "invitation-token.request.json",
+      "schema": "#/components/schemas/InvitationTokenRequest",
+      "operation_id": "acceptInvitation",
+      "direction": "request"
+    },
+    {
+      "file": "invitation-preview.success.json",
+      "schema": "#/components/schemas/InvitationPreviewResponse",
+      "operation_id": "previewInvitation",
+      "direction": "response",
+      "status": 200
+    },
+    {
+      "file": "invitation-accept.success.json",
+      "schema": "#/components/schemas/InvitationAcceptedResponse",
+      "operation_id": "acceptInvitation",
+      "direction": "response",
+      "status": 200
+    },
+    {
+      "file": "tactic-create.request.json",
+      "schema": "#/components/schemas/TacticCreateRequest",
+      "operation_id": "createTactic",
+      "direction": "request"
+    },
+    {
+      "file": "tactic-create.success.json",
+      "schema": "#/components/schemas/TacticMutationResponse",
+      "operation_id": "createTactic",
+      "direction": "response",
+      "status": 201
+    },
+    {
+      "file": "tactic-get.success.json",
+      "schema": "#/components/schemas/TacticResponse",
+      "operation_id": "getTactic",
+      "direction": "response",
+      "status": 200
+    },
+    {
+      "file": "tactics-page.success.json",
+      "schema": "#/components/schemas/TacticsPageResponse",
+      "operation_id": "listTactics",
+      "direction": "response",
+      "status": 200
+    },
+    {
+      "file": "tactic-patch.request.json",
+      "schema": "#/components/schemas/TacticPatchRequest",
+      "operation_id": "patchTactic",
+      "direction": "request"
+    },
+    {
+      "file": "tactic-patch.invalid.request.json",
+      "schema": "#/components/schemas/TacticPatchRequest",
+      "operation_id": "patchTactic",
+      "direction": "request",
+      "expected_valid": false
+    },
+    {
+      "file": "tactic-patch.missing-players.request.json",
+      "schema": "#/components/schemas/TacticPatchRequest",
+      "operation_id": "patchTactic",
+      "direction": "request",
+      "expected_valid": false
+    },
+    {
+      "file": "tactic-patch.success.json",
+      "schema": "#/components/schemas/TacticMutationResponse",
+      "operation_id": "patchTactic",
+      "direction": "response",
+      "status": 200
+    },
+    {
+      "file": "tactic-share.request.json",
+      "schema": "#/components/schemas/ShareRequest",
+      "operation_id": "shareTactic",
+      "direction": "request"
+    },
+    {
+      "file": "tactic-share.success.json",
+      "schema": "#/components/schemas/TacticMutationResponse",
+      "operation_id": "shareTactic",
+      "direction": "response",
+      "status": 200
+    },
+    {
+      "file": "comment-create.request.json",
+      "schema": "#/components/schemas/CommentCreateRequest",
+      "operation_id": "createComment",
+      "direction": "request"
+    },
+    {
+      "file": "comment-create.success.json",
+      "schema": "#/components/schemas/CommentCreatedResponse",
+      "operation_id": "createComment",
+      "direction": "response",
+      "status": 201
+    },
+    {
+      "file": "comment-retry.success.json",
+      "schema": "#/components/schemas/CommentCreatedResponse",
+      "operation_id": "createComment",
+      "direction": "response",
+      "status": 200
+    },
+    {
+      "file": "comments.success.json",
+      "schema": "#/components/schemas/CommentsPageResponse",
+      "operation_id": "listComments",
+      "direction": "response",
+      "status": 200
+    },
+    {
+      "file": "validation.failed.json",
+      "schema": "#/components/schemas/ErrorResponse",
+      "operation_id": "patchTactic",
+      "direction": "response",
+      "status": 422
+    },
+    {
+      "file": "comment-validation.failed.json",
+      "schema": "#/components/schemas/ErrorResponse",
+      "operation_id": "createComment",
+      "direction": "response",
+      "status": 422
+    },
+    {
+      "file": "access.denied.json",
+      "schema": "#/components/schemas/ErrorResponse",
+      "operation_id": "patchTactic",
+      "direction": "response",
+      "status": 403
+    },
+    {
+      "file": "resource.hidden.json",
+      "schema": "#/components/schemas/ErrorResponse",
+      "operation_id": "getTactic",
+      "direction": "response",
+      "status": 404
+    },
+    {
+      "file": "session.expired.json",
+      "schema": "#/components/schemas/ErrorResponse",
+      "operation_id": "getMe",
+      "direction": "response",
+      "status": 401
+    },
+    {
+      "file": "version.conflict.json",
+      "schema": "#/components/schemas/VersionConflict",
+      "operation_id": "patchTactic",
+      "direction": "response",
+      "status": 409
+    },
+    {
+      "file": "invitation.used.json",
+      "schema": "#/components/schemas/ErrorResponse",
+      "operation_id": "acceptInvitation",
+      "direction": "response",
+      "status": 410
+    },
+    {
+      "file": "invitation.expired.json",
+      "schema": "#/components/schemas/ErrorResponse",
+      "operation_id": "acceptInvitation",
+      "direction": "response",
+      "status": 410
+    },
+    {
+      "file": "invitation.revoked.json",
+      "schema": "#/components/schemas/ErrorResponse",
+      "operation_id": "acceptInvitation",
+      "direction": "response",
+      "status": 410
+    },
+    {
+      "file": "comment-key.conflict.json",
+      "schema": "#/components/schemas/ErrorResponse",
+      "operation_id": "createComment",
+      "direction": "response",
+      "status": 409
+    },
+    {
+      "file": "comment-deleted.conflict.json",
+      "schema": "#/components/schemas/ErrorResponse",
+      "operation_id": "createComment",
+      "direction": "response",
+      "status": 409
+    },
+    {
+      "file": "team-full.conflict.json",
+      "schema": "#/components/schemas/ErrorResponse",
+      "operation_id": "acceptInvitation",
+      "direction": "response",
+      "status": 409
+    },
+    {
+      "file": "ws-snapshot.event.json",
+      "schema": "#/components/schemas/SnapshotEvent"
+    },
+    {
+      "file": "ws-tactic-updated.event.json",
+      "schema": "#/components/schemas/TacticUpdatedEvent"
+    },
+    {
+      "file": "ws-comment-created.event.json",
+      "schema": "#/components/schemas/CommentCreatedEvent"
+    },
+    {
+      "file": "ws-comment-deleted.event.json",
+      "schema": "#/components/schemas/CommentDeletedEvent"
+    },
+    {
+      "file": "ws-presence-changed.event.json",
+      "schema": "#/components/schemas/PresenceChangedEvent"
+    },
+    {
+      "file": "ws-access-revoked.event.json",
+      "schema": "#/components/schemas/AccessRevokedEvent"
+    },
+    {
+      "file": "ws-presence-set.message.json",
+      "schema": "#/components/schemas/PresenceSetMessage"
+    }
+  ]
+}

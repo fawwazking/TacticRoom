@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "invitation_revoked",
+    "message": "Undangan telah dicabut."
+  },
+  "request_id": "req_demo_error"
+}

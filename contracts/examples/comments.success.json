@@ -1,0 +1,22 @@
+{
+  "data": {
+    "items": [
+      {
+        "id": "comment_demo",
+        "tactic_id": "tac_demo",
+        "author": {
+          "id": "usr_player_demo",
+          "name": "Rizky"
+        },
+        "body": "Apakah saya turun lebih dekat ke bek?",
+        "client_request_id": "22222222-2222-4222-8222-222222222222",
+        "created_at": "2026-12-01T15:10:00Z"
+      }
+    ],
+    "page": {
+      "next_cursor": null,
+      "has_more": false
+    }
+  },
+  "request_id": "req_demo_001"
+}

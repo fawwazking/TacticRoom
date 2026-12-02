@@ -1,0 +1,12 @@
+{
+  "data": {
+    "user": {
+      "id": "usr_owner_demo",
+      "name": "Pelatih Arif",
+      "email": "arif@example.test"
+    },
+    "csrf_token": "DEMO_ONLY_CSRF_TOKEN_NOT_A_REAL_SECRET",
+    "session_expires_at": "2026-12-08T15:00:00Z"
+  },
+  "request_id": "req_demo_001"
+}

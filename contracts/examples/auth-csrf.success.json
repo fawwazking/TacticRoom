@@ -1,0 +1,6 @@
+{
+  "data": {
+    "csrf_token": "DEMO_ONLY_CSRF_TOKEN_NOT_A_REAL_SECRET"
+  },
+  "request_id": "req_demo_001"
+}

@@ -1,0 +1,44 @@
+{
+  "version": "v2",
+  "scope": {
+    "MVP": [
+      "Panel Taktik/Pemain",
+      "Seleksi pemain tersinkron dengan roster",
+      "Thumbnail mengikuti strategi",
+      "Konfirmasi formasi",
+      "Perubahan posisi dan undo",
+      "Status simpan",
+      "Highlight pembaruan viewer"
+    ],
+    "P1": [
+      "Playback langkah",
+      "Putar/Jeda",
+      "Langkah sebelumnya/berikutnya",
+      "Kecepatan playback di preview gerak"
+    ]
+  },
+  "timing": {
+    "selection": 120,
+    "formation": 500,
+    "viewerUpdate": 180,
+    "updateHighlight": 1800,
+    "saveFeedback": 650,
+    "playbackMovement": 700
+  },
+  "rules": [
+    "Drag mengikuti pointer langsung tanpa delay.",
+    "Transisi baru menggantikan transisi sebelumnya.",
+    "Semua gerakan panjang dapat dikurangi lewat preferensi gerakan minimal.",
+    "Data dan izin tidak bergantung pada selesainya animasi.",
+    "Draf dan Dibagikan tetap dipertahankan saat berpindah panel."
+  ],
+  "verification": {
+    "figcraftContrastAndMinimumText": "passed",
+    "missingFonts": 0,
+    "prototypeTargets": "130 koneksi, tidak ditemukan target hilang",
+    "nativeTextBounds": "tidak ditemukan teks keluar frame",
+    "htmlSyntax": "passed",
+    "htmlDomIds": "semua referensi ID tersedia",
+    "browserInteraction": "belum diuji; pembukaan file lokal diblokir kebijakan browser preview"
+  }
+}

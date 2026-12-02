@@ -1,0 +1,12 @@
+{
+  "event_id": "evt_demo_4",
+  "sequence": 4,
+  "tactic_id": "tac_demo",
+  "type": "comment.deleted",
+  "version": 13,
+  "payload": {
+    "comment_id": "comment_demo",
+    "deleted_at": "2026-12-01T15:11:02Z"
+  },
+  "server_timestamp": "2026-12-01T15:11:01Z"
+}

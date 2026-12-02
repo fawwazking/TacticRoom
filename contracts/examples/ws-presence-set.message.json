@@ -1,0 +1,6 @@
+{
+  "type": "presence.set",
+  "payload": {
+    "is_editing": true
+  }
+}

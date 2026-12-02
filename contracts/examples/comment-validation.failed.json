@@ -1,0 +1,14 @@
+{
+  "error": {
+    "code": "validation_failed",
+    "message": "Komentar tidak boleh kosong.",
+    "fields": [
+      {
+        "path": "/body",
+        "code": "too_short",
+        "message": "Isi komentar wajib 1–1.000 karakter setelah trim."
+      }
+    ]
+  },
+  "request_id": "req_demo_error"
+}
